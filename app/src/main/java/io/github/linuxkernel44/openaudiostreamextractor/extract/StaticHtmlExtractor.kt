@@ -41,10 +41,31 @@ class StaticHtmlExtractor(baseClient: OkHttpClient = StreamValidator.defaultClie
             .distinct().take(4)
         for (s in scripts) fetch(s, 1024 * 1024)?.let { urls += PlaylistParser.findKeyedStreamUrls(it) + PlaylistParser.findStreamUrls(it) }
 
-        urls.take(300).map { it to nameNear(html, it) }
+        val apiNames = HashMap<String, String?>()
+        for ((u, n) in broadcastApiStreams(html, pageUrl)) { urls.add(u); apiNames[u] = n }
+
+        urls.take(300).map { it to (apiNames[it] ?: nameNear(html, it)) }
             .sortedByDescending { (_, name) -> StreamValidator.nameMatchesSite(name, pageUrl) }
             .take(40)
             .map { (u, name) -> RawCandidate(u, id, name, referer = pageUrl) }
+    }
+
+    /**
+     * RadioMe / radio.net-style pages: the play button carries `data-broadcast="<id>"` and the
+     * player resolves the live URL through the same-origin `/api/stream/<id>` endpoint.
+     */
+    private fun broadcastApiStreams(html: String, pageUrl: String): List<Pair<String, String?>> {
+        val buttons = Regex("""<div\b[^>]*\bdata-broadcast\s*=\s*["'](\d+)["'][^>]*>""", RegexOption.IGNORE_CASE)
+            .findAll(html).toList()
+        if (buttons.isEmpty()) return emptyList()
+        val main = buttons.filter { it.value.contains("playbutton-broadcast-page") }.ifEmpty { buttons.take(1) }
+        val origin = PlaylistParser.resolve(pageUrl, "/") ?: return emptyList()
+        return main.take(3).mapNotNull { m ->
+            val body = fetch("${origin}api/stream/${m.groupValues[1]}", 4096)?.trim() ?: return@mapNotNull null
+            val url = PlaylistParser.unescape(body.trim('"')).takeIf { it.startsWith("http") } ?: return@mapNotNull null
+            val name = Regex("""data-name\s*=\s*["']([^"']+)["']""").find(m.value)?.groupValues?.get(1)?.let { PlaylistParser.unescape(it) }
+            url to name
+        }
     }
 
     /** Finds the closest "label"/"name"/"title" JSON property next to [url] in [text]. */

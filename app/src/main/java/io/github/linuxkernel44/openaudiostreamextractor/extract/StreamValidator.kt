@@ -221,7 +221,7 @@ class StreamValidator(baseClient: OkHttpClient = defaultClient()) {
         if (name?.trim()?.length ?: 0 < 2 && c.name == null) score -= 10
         if (bitrate != null) score += minOf(bitrate, 192) / 24
         if (Regex("""(preroll|pre-roll|advert|/ads?/|jingle|promo|sponsor)""", RegexOption.IGNORE_CASE).containsMatchIn(url)) score -= 40
-        return StreamInfo(url, c.engine, kind, type, codec, bitrate, name ?: c.name, genre, live, score)
+        return StreamInfo(url, c.engine, kind, type, codec, bitrate, c.name ?: name, genre, live, score)
     }
 
     companion object {

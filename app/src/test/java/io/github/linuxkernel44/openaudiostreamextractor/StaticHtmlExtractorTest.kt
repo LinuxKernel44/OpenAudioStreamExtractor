@@ -6,6 +6,9 @@ import io.github.linuxkernel44.openaudiostreamextractor.extract.StreamValidator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import org.junit.Test
 
 class StaticHtmlExtractorTest {
@@ -31,5 +34,26 @@ class StaticHtmlExtractorTest {
     @Test fun nameMatchesSiteHost() {
         assertTrue(StreamValidator.nameMatchesSite("RADIO FG", "https://www.radiofg.com/"))
         assertFalse(StreamValidator.nameMatchesSite("FG BOB SINCLAR", "https://www.radiofg.com/"))
+    }
+
+    @Test fun resolvesRadioMeStyleBroadcastApi() = runBlocking {
+        val server = MockWebServer()
+        server.dispatcher = object : mockwebserver3.Dispatcher() {
+            override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse = when (request.url.encodedPath) {
+                "/api/stream/1374" -> MockResponse.Builder().body("\"https:\\/\\/live.example.org:3635\\/stream\"").build()
+                else -> MockResponse.Builder().body(
+                    "<html><div class=\"playbutton-broadcast-page\" data-broadcast=\"1374\" data-name=\"Radio NTI\"></div>" +
+                        "<div data-broadcast=\"99\" data-name=\"Other\"></div></html>"
+                ).build()
+            }
+        }
+        server.start()
+        try {
+            val found = StaticHtmlExtractor().extract(server.url("/nti").toString(), 5000)
+            assertEquals(listOf("https://live.example.org:3635/stream"), found.map { it.url })
+            assertEquals("Radio NTI", found.first().name)
+        } finally {
+            server.close()
+        }
     }
 }
